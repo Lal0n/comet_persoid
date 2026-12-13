@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>האם הקוביה מזויפת?</title>
+<style>
+  body { font-family: "Segoe UI", Arial, sans-serif; background: #f7f7f9; color: #222; margin: 0; padding: 24px; }
+  .wrap { max-width: 760px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 24px 28px; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+  h1 { margin: 0 0 10px; font-size: 26px; }
+  .h0 { margin: 0 0 16px; line-height: 1.7; padding: 10px 14px; background: #f0f5ff; border-radius: 8px; border: 1px solid #c9dbf7; }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0 14px; }
+  button { font-size: 17px; padding: 9px 18px; border-radius: 8px; border: 1px solid #888; background: #eef4ff; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  .counter { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 6px 0 10px; flex-wrap: wrap; }
+  .counterBox { font-size: 22px; font-weight: 700; padding: 10px 16px; border-radius: 10px; background: #222; color: #fff; min-width: 240px; text-align: center; }
+  #stage { font-size: 16px; color: #444; }
+  canvas { width: 100%; height: auto; border: 1px solid #ddd; border-radius: 8px; background: #fff; }
+  .reveal { margin-top: 16px; padding: 14px 16px; border-radius: 10px; background: #eefbf0; border: 1px solid #a8dbb0; }
+  .reveal h2 { margin: 0 0 10px; font-size: 20px; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: center; }
+  th { background: #f0f8f1; }
+  .hidden { display: none; }
+  .note { font-size: 13px; color: #666; margin-top: 12px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>האם הקוביה מזויפת?</h1>
+  <div class="h0">
+    <div>הנחת H0: הקוביה הוגנת. שכיחות יחסית של 16.7% לכל פאה.</div>
+    <div>אם אתם חושבים שההנחה שגויה, ציינו איזה מספר מוטה.</div>
+  </div>
+
+  <div class="controls">
+    <button id="btnPlay">הפעל</button>
+    <button id="btnReveal">חשיפת התשובה</button>
+    <button id="btnReset">התחל מחדש</button>
+  </div>
+
+  <div class="counter">
+    <div class="counterBox" id="counterBox">מספר הטלות: 0</div>
+    <div id="stage"></div>
+  </div>
+
+  <canvas id="chart" width="760" height="360"></canvas>
+
+  <div id="reveal" class="reveal hidden">
+    <h2>פונקציית ההסתברות</h2>
+    <table>
+      <thead><tr><th>פאה</th><th>הסתברות</th></tr></thead>
+      <tbody id="revTbl"></tbody>
+    </table>
+  </div>
+
+  <div class="note">
+    כל לחיצה על "התחל מחדש" מגרילה קוביה חדשה וזרע חדש. בתוך ריצה אחת הזרע קבוע, ולכן כל הטלה נשארת זהה בין מחשבים.
+  </div>
+</div>
+
+<script>
+const CHECKPOINTS = [10, 100, 1000, 10000, 20000, 40000, 80000, 160000];
+const FAIR = 1 / 6;
+const STAGE_MS = 2000;   // time for each stage
+const JUMPS = 10;        // the bars redraw this many times within a stage
+const MAX_BIAS = 0.025;  // largest shift of a single face away from 1/6
+
+let WEIGHTS = [FAIR, FAIR, FAIR, FAIR, FAIR, FAIR];
+let seed = 0;
+let rngState = 0;
+
+function newSeed() {
+  seed = Math.floor(Math.random() * 2147483646) + 1;
+  rngState = seed;
+}
+
+function newFakeDie() {
+  // One face is pushed up and another down, so the bias goes in both directions.
+  const up = Math.floor(Math.random() * 6);
+  let down = Math.floor(Math.random() * 5);
+  if (down >= up) down++;
+  const delta = 0.012 + Math.random() * (MAX_BIAS - 0.012);
+  WEIGHTS = [FAIR, FAIR, FAIR, FAIR, FAIR, FAIR];
+  WEIGHTS[up] += delta;
+  WEIGHTS[down] -= delta;
+}
+
+function rnd() {
+  // mulberry32 seeded PRNG
+  rngState |= 0;
+  rngState = (rngState + 0x6D2B79F5) | 0;
+  let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+function roll() {
+  const u = rnd();
+  let c = 0;
+  for (let f = 0; f < 6; f++) {
+    c += WEIGHTS[f];
+    if (u < c) return f;
+  }
+  return 5;
+}
+
+let counts = [0, 0, 0, 0, 0, 0];
+let total = 0;
+let running = false;
+let stageIdx = 0;        // index of the next checkpoint to reach
+let stageStart = 0;
+let stagePrev = 0;
+let lastJump = -1;
+
+const canvas = document.getElementById("chart");
+const ctx = canvas.getContext("2d");
+const btnPlay = document.getElementById("btnPlay");
+const btnReveal = document.getElementById("btnReveal");
+const btnReset = document.getElementById("btnReset");
+const counterBox = document.getElementById("counterBox");
+const stageEl = document.getElementById("stage");
+const reveal = document.getElementById("reveal");
+
+function drawChart() {
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  const pad = { l: 60, r: 20, t: 20, b: 50 };
+  const plotW = W - pad.l - pad.r, plotH = H - pad.t - pad.b;
+  const yMax = 0.30;
+
+  ctx.direction = "ltr";
+  ctx.font = "14px Arial";
+  ctx.fillStyle = "#555";
+  ctx.strokeStyle = "#e5e5e5";
+  ctx.lineWidth = 1;
+  ctx.textAlign = "right";
+  for (let v = 0; v <= yMax + 1e-9; v += 0.05) {
+    const y = pad.t + plotH - (v / yMax) * plotH;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+    ctx.fillText((v * 100).toFixed(0) + "%", pad.l - 8, y + 5);
+  }
+  ctx.textAlign = "left";
+
+  const barW = plotW / 6;
+  for (let f = 0; f < 6; f++) {
+    const freq = total > 0 ? counts[f] / total : 0;
+    const h = (freq / yMax) * plotH;
+    const x = pad.l + f * barW + barW * 0.18;
+    const w = barW * 0.64;
+    ctx.fillStyle = "#4a7fd1";
+    ctx.fillRect(x, pad.t + plotH - h, w, h);
+    ctx.fillStyle = "#222";
+    ctx.font = "15px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText(String(f + 1), x + w / 2, H - pad.b + 22);
+    if (total > 0) {
+      ctx.fillText((freq * 100).toFixed(1) + "%", x + w / 2, pad.t + plotH - h - 6);
+    }
+  }
+  ctx.textAlign = "start";
+
+  const yFair = pad.t + plotH - (FAIR / yMax) * plotH;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = "#d9534f";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(pad.l, yFair); ctx.lineTo(W - pad.r, yFair); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = "#d9534f";
+  ctx.font = "14px Arial";
+}
+
+function updateCounter(n) {
+  counterBox.textContent = "מספר הטלות: " + n.toLocaleString("he-IL");
+}
+
+function rollUpTo(n) {
+  while (total < n) {
+    counts[roll()]++;
+    total++;
+  }
+}
+
+function setButtons() {
+  btnPlay.disabled = running || stageIdx >= CHECKPOINTS.length;
+}
+
+function startStage() {
+  running = true;
+  stagePrev = total;
+  stageStart = performance.now();
+  lastJump = -1;
+  setButtons();
+  stageEl.textContent = `שלב ${stageIdx + 1} מתוך ${CHECKPOINTS.length}`;
+  requestAnimationFrame(tick);
+}
+
+function tick(now) {
+  if (!running) return;
+  const target = CHECKPOINTS[stageIdx];
+  const t = Math.min(1, (now - stageStart) / STAGE_MS);
+  const displayed = Math.floor(stagePrev + (target - stagePrev) * t);
+  rollUpTo(displayed);
+  updateCounter(displayed);
+
+  const jump = Math.floor(t * JUMPS);
+  if (jump !== lastJump && t < 1) {
+    lastJump = jump;
+    drawChart();
+  }
+
+  if (t < 1) {
+    requestAnimationFrame(tick);
+    return;
+  }
+  rollUpTo(target);
+  updateCounter(target);
+  drawChart();
+  running = false;
+  stageIdx++;
+  if (stageIdx < CHECKPOINTS.length) {
+    stageEl.textContent = `שלב ${stageIdx} הסתיים. לחצו הפעל לשלב הבא.`;
+  } else {
+    stageEl.textContent = "כל השלבים הסתיימו";
+  }
+  setButtons();
+}
+
+function showReveal() {
+  const tbody = document.getElementById("revTbl");
+  tbody.innerHTML = "";
+  for (let f = 0; f < 6; f++) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${f + 1}</td><td>${(WEIGHTS[f] * 100).toFixed(1)}%</td>`;
+    tbody.appendChild(tr);
+  }
+  reveal.classList.remove("hidden");
+}
+
+function resetState() {
+  counts = [0, 0, 0, 0, 0, 0];
+  total = 0;
+  stageIdx = 0;
+  running = false;
+  rngState = seed;
+  reveal.classList.add("hidden");
+  stageEl.textContent = "לחצו הפעל להרצת השלב הראשון";
+  updateCounter(0);
+  drawChart();
+  setButtons();
+}
+
+btnPlay.addEventListener("click", () => {
+  if (running || stageIdx >= CHECKPOINTS.length) return;
+  startStage();
+});
+
+btnReveal.addEventListener("click", () => {
+  showReveal();
+});
+
+btnReset.addEventListener("click", () => {
+  newSeed();
+  newFakeDie();
+  resetState();
+});
+
+newSeed();
+newFakeDie();
+resetState();
+</script>
+</body>
+</html>
