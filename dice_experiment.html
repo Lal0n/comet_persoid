@@ -76,14 +76,29 @@ function newSeed() {
 }
 
 function newFakeDie() {
-  // One face is pushed up and another down, so the bias goes in both directions.
-  const up = Math.floor(Math.random() * 6);
-  let down = Math.floor(Math.random() * 5);
-  if (down >= up) down++;
-  const delta = 0.012 + Math.random() * (MAX_BIAS - 0.012);
+  // Number of biased faces is chosen uniformly from 0 to 3 (0 = a fair die).
+  // Each biased face moves up or down at random. The unbiased faces absorb
+  // the total shift, so the probabilities still sum to 1.
+  const k = Math.floor(Math.random() * 4);
   WEIGHTS = [FAIR, FAIR, FAIR, FAIR, FAIR, FAIR];
-  WEIGHTS[up] += delta;
-  WEIGHTS[down] -= delta;
+  if (k === 0) return;
+  const faces = [0, 1, 2, 3, 4, 5];
+  for (let i = faces.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [faces[i], faces[j]] = [faces[j], faces[i]];
+  }
+  const biased = faces.slice(0, k);
+  const unbiased = faces.slice(k);
+  let sum = 0;
+  for (const f of biased) {
+    const sign = Math.random() < 0.5 ? 1 : -1;
+    const d = sign * (0.012 + Math.random() * (MAX_BIAS - 0.012));
+    WEIGHTS[f] += d;
+    sum += d;
+  }
+  for (const f of unbiased) {
+    WEIGHTS[f] -= sum / unbiased.length;
+  }
 }
 
 function rnd() {
