@@ -27,10 +27,10 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>האם הקוביה מזויפת?</h1>
+  <h1>האם הקוביה מזויפת? (מוטה)</h1>
   <div class="h0">
-    <div>הנחת H0: הקוביה הוגנת. שכיחות יחסית של 16.7% לכל פאה.</div>
-    <div>אם אתם חושבים שההנחה שגויה, ציינו איזה מספר מוטה.</div>
+    <div>הנחת H1: הקוביה הוגנת. ההסתברות לקבל כל פאה היא 16.7%.</div>
+    <div>הנחת H0: יש לפחות פאה אחת עם הסתברות שונה מ-16.7%.</div>
   </div>
 
   <div class="controls">
@@ -55,7 +55,7 @@
   </div>
 
   <div class="note">
-    כל לחיצה על "התחל מחדש" מגרילה קוביה חדשה וזרע חדש. בתוך ריצה אחת הזרע קבוע, ולכן כל הטלה נשארת זהה בין מחשבים.
+    בלחיצה על "התחל מחדש" נוצרת קוביה חדשה עם הסתברויות חדשות.
   </div>
 </div>
 
@@ -75,13 +75,21 @@ function newSeed() {
   rngState = seed;
 }
 
+let dieCount = 0;
 function newFakeDie() {
-  // Number of biased faces is chosen uniformly from 0 to 3 (0 = a fair die).
+  // The first die is fake, the second is fair, and after that each die is
+  // fake or fair with probability one half.
+  dieCount++;
+  let fake;
+  if (dieCount === 1) fake = true;
+  else if (dieCount === 2) fake = false;
+  else fake = Math.random() < 0.5;
+  WEIGHTS = [FAIR, FAIR, FAIR, FAIR, FAIR, FAIR];
+  if (!fake) return;
+  // A fake die has 1 to 3 biased faces, chosen uniformly.
   // Each biased face moves up or down at random. The unbiased faces absorb
   // the total shift, so the probabilities still sum to 1.
-  const k = Math.floor(Math.random() * 4);
-  WEIGHTS = [FAIR, FAIR, FAIR, FAIR, FAIR, FAIR];
-  if (k === 0) return;
+  const k = 1 + Math.floor(Math.random() * 3);
   const faces = [0, 1, 2, 3, 4, 5];
   for (let i = faces.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
